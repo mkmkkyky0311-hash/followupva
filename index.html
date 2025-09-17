@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>視力検査フロー（片眼ずつ → 最終まとめ）</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root{--ink:#0f172a;--bg:#f8fafc;--card:#fff;--line:#e2e8f0;--pri:#2563eb;--ok:#16a34a;--err:#b91c1c;--muted:#64748b}
+    body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans JP','Yu Gothic',Meiryo,sans-serif;background:var(--bg);color:var(--ink);margin:0}
+    .wrap{max-width:980px;margin:0 auto;padding:20px 16px 64px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:16px 0;box-shadow:0 6px 18px #00000012}
+    h1{margin:8px 0 4px}
+    .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .btn{padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:#f1f5f9;cursor:pointer;font-weight:700}
+    .btn-pri{background:var(--pri);border-color:var(--pri);color:#fff}
+    .btn-ok{background:var(--ok);border-color:var(--ok);color:#fff}
+    .btn:active{transform:translateY(1px)}
+    .mono{font-variant-numeric:tabular-nums;font-family:ui-monospace,Menlo,monospace}
+    .err{color:var(--err)}
+    .hl{color:#dc2626;font-weight:700}
+    .big-val{font-size:1.6em;font-weight:800;color:#111}
+    table{width:100%;border-collapse:separate;border-spacing:0 8px}
+    th,td{background:#f8fafc;border:1px solid var(--line);padding:10px 12px}
+    th{background:#eef2ff;color:#1e293b}
+    td:first-child,th:first-child{border-top-left-radius:10px;border-bottom-left-radius:10px}
+    td:last-child,th:last-child{border-top-right-radius:10px;border-bottom-right-radius:10px}
+
+    /* ===== Input UI 强化 ===== */
+    .input-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:6px}
+    .field{border:1px solid var(--line);background:#f9fafb;border-radius:12px;padding:10px 12px;position:relative}
+    .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+    .big-input{width:100%;font-size:28px;line-height:1;border:0;background:transparent;outline:none;padding-right:36px}
+    .unit{position:absolute;right:12px;top:12px;color:var(--muted);font-weight:700;font-size:14px}
+    .steppers{display:flex;gap:6px;margin-top:8px}
+    .step-btn{border:1px solid var(--line);background:white;border-radius:10px;padding:6px 10px;cursor:pointer}
+    .eyeTag{display:inline-grid;place-items:center;padding:4px 10px;border-radius:999px;background:#e2e8f0;color:#334155;font-weight:700;margin-left:8px}
+  </style>
+</head>
+<body>
+  <header class="wrap">
+    <h1>片眼ずつ進めるフロー → 最終まとめ</h1>
+  </header>
+  <div id="toast" class="toast"></div>
+
+  <main class="wrap">
+    <!-- 右眼 入力 -->
+    <section class="card" id="OD_in">
+      <h2>① 右眼 レフ値入力 <span class="eyeTag">OD</span></h2>
+      <div class="input-grid">
+        <div class="field">
+          <label for="od_s">S（球面）</label>
+          <input id="od_s" type="number" step="0.25" inputmode="decimal" class="big-input mono" placeholder="例: -2.50">
+          <span class="unit">D</span>
+          <div class="steppers">
+            <button type="button" class="step-btn" id="od_s_dec">−0.25</button>
+            <button type="button" class="step-btn" id="od_s_inc">＋0.25</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="od_c">C（乱視）</label>
+          <input id="od_c" type="number" step="0.25" inputmode="decimal" class="big-input mono" placeholder="例: -0.75">
+          <span class="unit">D</span>
+          <div class="steppers">
+            <button type="button" class="step-btn" id="od_c_dec">−0.25</button>
+            <button type="button" class="step-btn" id="od_c_inc">＋0.25</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="od_a">AX（軸）</label>
+          <input id="od_a" type="number" min="0" max="180" step="1" inputmode="numeric" class="big-input mono" placeholder="0〜180">
+          <span class="unit">°</span>
+          <div class="steppers">
+            <button type="button" class="step-btn" id="od_a_dec">−1</button>
+            <button type="button" class="step-btn" id="od_a_inc">＋1</button>
+          </div>
+        </div>
+      </div>
+      <div class="row" style="justify-content:space-between;margin-top:12px">
+        <div id="err_od" class="err"></div>
+        <button class="btn btn-pri" id="OD_to_proposed">次に進む ▶</button>
+      </div>
+    </section>
+
+    <!-- 右眼 提案 -->
+    <section class="card" id="OD_prop" style="display:none">
+      <h2>② 右眼 提案レンズ</h2>
+      <p class=\"muted\">下記の度数を入れてください。</p>
+      <table>
+        <thead><tr><th>種別</th><th>S / C × AX</th></tr></thead>
+        <tbody>
+          <tr><td>提案</td><td class="mono" id="od_out"></td></tr>
+        </tbody>
+      </table>
+      <div class="row" style="justify-content:space-between">
+        <button class="btn" id="OD_back_in">◀ 入力に戻る</button>
+        <button class="btn btn-ok" id="OD_accept">この内容で次へ ▶</button>
+      </div>
+    </section>
+
+    <!-- 右眼 球面追加確認 -->
+    <section class="card" id="OD_trial" style="display:none">
+      <h2>③ 右眼 球面追加確認</h2>
+      <p id="od_trial_msg"></p>
+      <div class="row" style="justify-content:space-between"><button class="btn" id="OD_trial_back">◀ 前に戻る</button><button class="btn btn-pri" id="OD_trial_next">次に進む ▶</button></div>
+    </section>
+
+    <!-- 右眼 乱視確認 -->
+    <section class="card" id="OD_astig" style="display:none">
+      <h2>④ 右眼 乱視の確認</h2>
+      <p>クロスシリンダーの黒い線を乱視軸に合わせてかざして見えかたを聞いてください。</p>
+      <ul>
+        <li>見えにくい → 乱視度数はそのまま</li>
+        <li>見やすい → <span class="mono" id="od_c_plus050"></span> に度数交換</li>
+        <li>変わらない → <span class="mono" id="od_c_plus025"></span> に度数交換</li>
+      </ul>
+      <div class="row" style="justify-content:space-between;margin-top:8px">
+        <button class="btn" id="OD_astig_back">◀ 前に戻る</button>
+        <div class="row">
+          <button class="btn" id="OD_astig_less">見えにくい（そのまま）</button>
+          <button class="btn btn-ok" id="OD_astig_better">見やすい（+0.50D）</button>
+          <button class="btn" id="OD_astig_same">変わらない（+0.25D）</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右眼 球面度数（雲霧） -->
+    <section class="card" id="OD_sph" style="display:none">
+      <h2>⑤ 右眼 球面度数（雲霧）</h2>
+      <p class="muted">※ 雲霧の開始目安：<b>C ≤ −1.75D は S+1.75D</b>、それ以外は <b>S+1.25D</b>。</p>
+      <table><tbody>
+        <tr><th>開始目安</th><td class="mono" id="od_final_start"></td></tr>
+        <tr><th>最高視力の目安</th><td class="mono" id="od_final_maxva"></td></tr>
+      </tbody></table>
+      <div class="row" style="justify-content:space-between"><button class="btn" id="OD_sph_back">◀ 前に戻る</button><button class="btn btn-pri" id="OD_sph_next">次に進む ▶</button></div>
+    </section>
+
+    <!-- 左眼 入力 -->
+    <section class="card" id="OS_in" style="display:none">
+      <h2>⑥ 左眼 レフ値入力 <span class="eyeTag">OS</span></h2>
+      <div class="input-grid">
+        <div class="field">
+          <label for="os_s">S（球面）</label>
+          <input id="os_s" type="number" step="0.25" inputmode="decimal" class="big-input mono" placeholder="例: -2.25">
+          <span class="unit">D</span>
+          <div class="steppers">
+            <button type="button" class="step-btn" id="os_s_dec">−0.25</button>
+            <button type="button" class="step-btn" id="os_s_inc">＋0.25</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="os_c">C（乱視）</label>
+          <input id="os_c" type="number" step="0.25" inputmode="decimal" class="big-input mono" placeholder="例: -1.25">
+          <span class="unit">D</span>
+          <div class="steppers">
+            <button type="button" class="step-btn" id="os_c_dec">−0.25</button>
+            <button type="button" class="step-btn" id="os_c_inc">＋0.25</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="os_a">AX（軸）</label>
+          <input id="os_a" type="number" min="0" max="180" step="1" inputmode="numeric" class="big-input mono" placeholder="0〜180">
+          <span class="unit">°</span>
+          <div class="steppers">
+            <button type="button" class="step-btn" id="os_a_dec">−1</button>
+            <button type="button" class="step-btn" id="os_a_inc">＋1</button>
+          </div>
+        </div>
+      </div>
+      <div class="row" style="justify-content:space-between;margin-top:12px">
+        <div id="err_os" class="err"></div>
+        <button class="btn btn-pri" id="OS_to_proposed">次に進む ▶</button>
+      </div>
+    </section>
+
+    <!-- 左眼 提案 -->
+    <section class="card" id="OS_prop" style="display:none">
+      <h2>⑦ 左眼 提案レンズ</h2>
+      <p class=\"muted\">下記の度数を入れてください。</p>
+      <table>
+        <thead><tr><th>種別</th><th>S / C × AX</th></tr></thead>
+        <tbody>
+          <tr><td>提案</td><td class="mono" id="os_out"></td></tr>
+        </tbody>
+      </table>
+      <div class="row" style="justify-content:space-between">
+        <button class="btn" id="OS_back_in">◀ 入力に戻る</button>
+        <button class="btn btn-ok" id="OS_accept">この内容で次へ ▶</button>
+      </div>
+    </section>
+
+    <!-- 左眼 球面追加確認 -->
+    <section class="card" id="OS_trial" style="display:none">
+      <h2>⑧ 左眼 球面追加確認</h2>
+      <p id="os_trial_msg"></p>
+      <div class="row" style="justify-content:space-between"><button class="btn" id="OS_trial_back">◀ 前に戻る</button><button class="btn btn-pri" id="OS_trial_next">次に進む ▶</button></div>
+    </section>
+
+    <!-- 左眼 乱視確認 -->
+    <section class="card" id="OS_astig" style="display:none">
+      <h2>⑨ 左眼 乱視の確認</h2>
+      <p>クロスシリンダーの黒い線を乱視軸に合わせてかざして見えかたを聞いてください。</p>
+      <ul>
+        <li>見えにくい → 乱視度数はそのまま</li>
+        <li>見やすい → <span class="mono" id="os_c_plus050"></span> に度数交換</li>
+        <li>変わらない → <span class="mono" id="os_c_plus025"></span> に度数交換</li>
+      </ul>
+      <div class="row" style="justify-content:space-between;margin-top:8px">
+        <button class="btn" id="OS_astig_back">◀ 前に戻る</button>
+        <div class="row">
+          <button class="btn" id="OS_astig_less">見えにくい（そのまま）</button>
+          <button class="btn btn-ok" id="OS_astig_better">見やすい（+0.50D）</button>
+          <button class="btn" id="OS_astig_same">変わらない（+0.25D）</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 左眼 球面度数（雲霧） -->
+    <section class="card" id="OS_sph" style="display:none">
+      <h2>⑩ 左眼 球面度数（雲霧）</h2>
+      <p class="muted">※ 雲霧の開始目安：<b>C ≤ −1.75D は S+1.75D</b>、それ以外は <b>S+1.25D</b>。</p>
+      <table><tbody>
+        <tr><th>開始目安</th><td class="mono" id="os_final_start"></td></tr>
+        <tr><th>最高視力の目安</th><td class="mono" id="os_final_maxva"></td></tr>
+      </tbody></table>
+      <div class="row" style="justify-content:space-between"><button class="btn" id="OS_sph_back">◀ 前に戻る</button><button class="btn btn-pri" id="OS_sph_next">次に進む ▶</button></div>
+    </section>
+
+    <!-- 最終まとめ -->
+    <section class="card" id="SUM" style="display:none">
+      <h2>⑪ 最終まとめ（OD / OS）</h2>
+      <p class="muted">下記は提案ではなく目安の度数です。</p>
+      <table>
+        <thead><tr><th>眼</th><th>目安レンズ</th><th>レフ値</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>OD</td>
+            <td class="mono" id="sum_od_out"></td>
+            <td class="mono muted" id="sum_od_raw"></td>
+          </tr>
+          <tr>
+            <td>OS</td>
+            <td class="mono" id="sum_os_out"></td>
+            <td class="mono muted" id="sum_os_raw"></td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="row" style="justify-content:space-between"><button class="btn" id="SUM_back_OS">◀ 左眼の球面度数へ戻る</button><button class="btn btn-pri" id="SUM_restart">最初からやり直す</button></div>
+    </section>
+  </main>
+
+  <script>
+'use strict';
+// ===== Helpers =====
+const $=(id)=>document.getElementById(id);
+const on=(id,evt,fn)=>{const el=$(id); if(!el){console.warn('[missing]',id); return;} el.addEventListener(evt,fn);};
+function fmt(n){const x=Number(n);return (x>=0?'+':'')+x.toFixed(2)+'D';}
+function computeS(s){const n=Number(s);return n>0?n-0.5:(n<0?n+0.5:0);} // 近視:+0.50 / 遠視:-0.50
+function fogStartPlus(s,c){const sN=Number(s), cN=Number(c); const fog=(cN<=-1.75)?1.75:1.25; return sN+fog;}
+function show(id){['OD_in','OD_prop','OD_trial','OD_astig','OD_sph','OS_in','OS_prop','OS_trial','OS_astig','OS_sph','SUM'].forEach(k=>{const el=$(k); if(el) el.style.display=(k===id?'block':'none');}); try{window.scrollTo({top:0,behavior:'smooth'});}catch(_){} }
+function toast(msg){const t=$('toast'); if(!t) return; t.textContent=msg; t.style.display='block'; clearTimeout(toast._t); toast._t=setTimeout(()=>{t.style.display='none';},2200);}
+
+// ===== State =====
+const st={od:{s:null,c:null,a:null,c_final:null,s_next:null}, os:{s:null,c:null,a:null,c_final:null,s_next:null}};
+
+// ===== 右眼 入力→提案 =====
+on('OD_to_proposed','click',()=>{
+  const s=parseFloat($('od_s').value), c=parseFloat($('od_c').value), a=parseInt($('od_a').value,10);
+  const errs=[]; if(!isFinite(s)) errs.push('S'); if(!isFinite(c)) errs.push('C'); if(!isFinite(a)||a<0||a>180) errs.push('AX');
+  if(errs.length){$('err_od').textContent='入力エラー: '+errs.join(', '); return;} else {$('err_od').textContent='';}
+  st.od={...st.od,s,c,a,s_next:computeS(s)};
+  $('od_out').textContent=`S ${fmt(st.od.s_next)} C ${fmt(st.od.c)} Ax ${st.od.a}°`;
+  show('OD_prop');
+});
+
+on('OD_back_in','click',()=>show('OD_in'));
+on('OD_accept','click',()=>{
+  const s=st.od.s;
+  if(s>0){ // 遠視
+    const target=fmt(s-0.25);
+    $('od_trial_msg').innerHTML=`+0.25Dをかざして見やすさを確認。見やすい場合は <span class="hl">${target}</span> に度数交換。変わらない/見えにくいまで +0.25D を加えて確認してください。`;
+  }else{ // 近視
+    const up=fmt(s+0.25), down=fmt(s-0.25);
+    $('od_trial_msg').innerHTML=`S -0.25Dをかざして見やすさを確認。見やすい場合は <span class="hl">${up}</span> に入れ替え。見え方が変わらない/見えにくいまで続け、これを <span class="hl">${down}</span> まで行って一番見やすいところを探してください。`;
+  }
+  show('OD_trial');
+});
+
+// 右眼: 追加確認 → 乱視確認
+on('OD_trial_back','click',()=>show('OD_prop'));
+on('OD_trial_next','click',()=>{
+  const el050=$('od_c_plus050'), el025=$('od_c_plus025');
+  if(!isFinite(st.od.c)) { toast('右眼の C が未入力です'); show('OD_in'); return; }
+  if(el050) el050.textContent=fmt(st.od.c+0.50);
+  if(el025) el025.textContent=fmt(st.od.c+0.25);
+  show('OD_astig');
+});
+
+on('OD_astig_back','click',()=>show('OD_trial'));
+on('OD_astig_next','click',()=>{ /*案内だけ。決定は下の3ボタンで*/ toast('決定ボタンでCを確定してください'); });
+on('OD_astig_less','click',()=>{ st.od.c_final=st.od.c; updateODSph(); });
+on('OD_astig_better','click',()=>{ st.od.c_final=st.od.c+0.50; updateODSph(); });
+on('OD_astig_same','click',()=>{ st.od.c_final=st.od.c+0.25; updateODSph(); });
+function updateODSph(){
+  $('od_final_start').textContent=fmt(fogStartPlus(st.od.s, st.od.c_final));
+  $('od_final_maxva').textContent=fmt(st.od.s+0.50);
+  show('OD_sph');
+}
+
+on('OD_sph_back','click',()=>show('OD_astig'));
+on('OD_sph_next','click',()=>show('OS_in'));
+
+// ===== 左眼 入力→提案 =====
+on('OS_to_proposed','click',()=>{
+  const s=parseFloat($('os_s').value), c=parseFloat($('os_c').value), a=parseInt($('os_a').value,10);
+  const errs=[]; if(!isFinite(s)) errs.push('S'); if(!isFinite(c)) errs.push('C'); if(!isFinite(a)||a<0||a>180) errs.push('AX');
+  if(errs.length){$('err_os').textContent='入力エラー: '+errs.join(', '); return;} else {$('err_os').textContent='';}
+  st.os={...st.os,s,c,a,s_next:computeS(s)};
+  $('os_out').textContent=`S ${fmt(st.os.s_next)} C ${fmt(st.os.c)} Ax ${st.os.a}°`;
+  show('OS_prop');
+});
+
+on('OS_back_in','click',()=>show('OS_in'));
+on('OS_accept','click',()=>{
+  const s=st.os.s;
+  if(s>0){
+    const target=fmt(s-0.25);
+    $('os_trial_msg').innerHTML=`+0.25Dをかざして見やすさを確認。見やすい場合は <span class="hl">${target}</span> に度数交換。変わらない/見えにくいまで +0.25D を加えて確認してください。`;
+  }else{
+    const up=fmt(s+0.25), down=fmt(s-0.25);
+    $('os_trial_msg').innerHTML=`S -0.25Dをかざして見やすさを確認。見やすい場合は <span class="hl">${up}</span> に入れ替え。見え方が変わらない/見えにくいまで続け、これを <span class="hl">${down}</span> まで行って一番見やすいところを探してください。`;
+  }
+  show('OS_trial');
+});
+
+// 左眼: 追加確認 → 乱視確認
+on('OS_trial_back','click',()=>show('OS_prop'));
+on('OS_trial_next','click',()=>{
+  const el050=$('os_c_plus050'), el025=$('os_c_plus025');
+  if(!isFinite(st.os.c)) { toast('左眼の C が未入力です'); show('OS_in'); return; }
+  if(el050) el050.textContent=fmt(st.os.c+0.50);
+  if(el025) el025.textContent=fmt(st.os.c+0.25);
+  show('OS_astig');
+});
+
+on('OS_astig_back','click',()=>show('OS_trial'));
+on('OS_astig_next','click',()=>{ toast('決定ボタンでCを確定してください'); });
+on('OS_astig_less','click',()=>{ st.os.c_final=st.os.c; updateOSSph(); });
+on('OS_astig_better','click',()=>{ st.os.c_final=st.os.c+0.50; updateOSSph(); });
+on('OS_astig_same','click',()=>{ st.os.c_final=st.os.c+0.25; updateOSSph(); });
+function updateOSSph(){
+  $('os_final_start').textContent=fmt(fogStartPlus(st.os.s, st.os.c_final));
+  $('os_final_maxva').textContent=fmt(st.os.s+0.50);
+  show('OS_sph');
+}
+
+on('OS_sph_back','click',()=>show('OS_astig'));
+on('OS_sph_next','click',()=>{
+  const cOD=(st.od.c_final!=null?st.od.c_final:st.od.c);
+  const cOS=(st.os.c_final!=null?st.os.c_final:st.os.c);
+  $('sum_od_out').textContent=`S ${fmt(st.od.s_next)} C ${fmt(cOD)} Ax ${st.od.a}°`;
+  $('sum_od_raw').textContent=`S ${fmt(st.od.s)} C ${fmt(st.od.c)} Ax ${st.od.a}°`;
+  $('sum_os_out').textContent=`S ${fmt(st.os.s_next)} C ${fmt(cOS)} Ax ${st.os.a}°`;
+  $('sum_os_raw').textContent=`S ${fmt(st.os.s)} C ${fmt(st.os.c)} Ax ${st.os.a}°`;
+  show('SUM');
+});
+
+// 再スタート
+on('SUM_back_OS','click',()=>show('OS_sph'));
+on('SUM_restart','click',()=>{
+  ['od_s','od_c','od_a','os_s','os_c','os_a'].forEach(id=>{const el=$(id); if(el) el.value='';});
+  st.od={s:null,c:null,a:null,c_final:null,s_next:null};
+  st.os={s:null,c:null,a:null,c_final:null,s_next:null};
+  show('OD_in');
+});
+
+// 初期
+show('OD_in');
+
+// 例外 → トースト
+window.addEventListener('error',e=>{toast(e.message||'エラーが発生しました');});
+// === 入力画面の見やすさ用ステッパー ===
+function stepVal(id, delta, step){
+  var el=$(id); if(!el) return; var v=parseFloat(el.value); if(!isFinite(v)) v=0; v = Math.round((v+delta)/step)*step; el.value = v.toFixed(2).replace(/\.00$/,'');
+}
+function stepAxis(id, delta){ var el=$(id); if(!el) return; var v=parseInt(el.value||'0',10); if(!isFinite(v)) v=0; v = Math.max(0, Math.min(180, v+delta)); el.value = v; }
+// 右眼ステッパー
+on('od_s_dec','click',()=>stepVal('od_s',-0.25,0.25));
+on('od_s_inc','click',()=>stepVal('od_s',+0.25,0.25));
+on('od_c_dec','click',()=>stepVal('od_c',-0.25,0.25));
+on('od_c_inc','click',()=>stepVal('od_c',+0.25,0.25));
+on('od_a_dec','click',()=>stepAxis('od_a',-1));
+on('od_a_inc','click',()=>stepAxis('od_a',+1));
+// 左眼ステッパー
+on('os_s_dec','click',()=>stepVal('os_s',-0.25,0.25));
+on('os_s_inc','click',()=>stepVal('os_s',+0.25,0.25));
+on('os_c_dec','click',()=>stepVal('os_c',-0.25,0.25));
+on('os_c_inc','click',()=>stepVal('os_c',+0.25,0.25));
+on('os_a_dec','click',()=>stepAxis('os_a',-1));
+on('os_a_inc','click',()=>stepAxis('os_a',+1));
+
+// フォーカス初期位置
+window.addEventListener('load',()=>{ const f=$('od_s'); if(f) f.focus(); });
+</script>
+</body>
+</html>
